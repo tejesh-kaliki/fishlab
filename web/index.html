@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>fishlab</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  :root { --bg:#14161a; --panel:#1d2026; --line:#2e333c; --fg:#e8eaed; --dim:#8b93a1; --acc:#4cc9f0; --warn:#f4a261; --ok:#6bd68f; --bad:#ef6b6b; }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 -apple-system,system-ui,sans-serif }
+  header { padding:12px 20px; border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:baseline }
+  header h1 { font-size:16px; margin:0 } header span { color:var(--dim) }
+  nav { display:flex; gap:4px; margin-left:20px }
+  nav button { background:none; border:0; border-bottom:2px solid transparent; border-radius:0; padding:4px 12px; color:var(--dim) }
+  nav button.on { color:var(--fg); border-color:var(--acc) }
+  .tab { display:none; padding:16px 20px; max-width:1000px } .tab.on { display:block }
+  .two { display:grid; grid-template-columns:minmax(320px,420px) 1fr; gap:16px } @media (max-width:900px){ .two{grid-template-columns:1fr} }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px; margin-bottom:16px }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:0 0 10px }
+  label { display:block; color:var(--dim); font-size:12px; margin:8px 0 3px }
+  input,textarea,select { width:100%; background:#101215; color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:7px 9px; font:inherit }
+  textarea { resize:vertical; min-height:60px }
+  button { background:#2a2f38; color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:6px 11px; cursor:pointer; font:inherit }
+  button:hover { border-color:var(--acc) } button:disabled { opacity:.5; cursor:wait }
+  button.primary { background:var(--acc); color:#06222b; border-color:var(--acc); font-weight:600 }
+  button.final { background:var(--warn); color:#2b1604; border-color:var(--warn); font-weight:600 }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap } .row>* { flex:0 0 auto }
+  .grow { flex:1 1 auto !important }
+  .cand,.take,.voice { border:1px solid var(--line); border-radius:6px; padding:8px; margin-top:8px; background:#16191e }
+  .voice.sel { border-color:var(--acc) }
+  .line { border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:10px; background:#16191e }
+  .tags button { font-size:12px; padding:2px 7px; color:var(--dim) }
+  .dim { color:var(--dim) } .small { font-size:12px } .err { color:var(--bad) } .ok { color:var(--ok) }
+  .badge { font-size:11px; border-radius:4px; padding:1px 6px; border:1px solid var(--line) }
+  .badge.draft { color:var(--acc) } .badge.final { color:var(--warn) }
+  audio { height:32px; flex:1 1 220px; min-width:180px }
+  #log,.log { font:12px ui-monospace,monospace; color:var(--dim); max-height:120px; overflow:auto; white-space:pre-wrap }
+</style>
+</head>
+<body>
+<header>
+  <h1>fishlab</h1>
+  <nav>
+    <button id="nav-script" data-tab="script" data-testid="tab-script">Script &amp; render</button>
+    <button id="nav-design" data-tab="design" data-testid="tab-design">Voice design</button>
+    <button id="nav-clone" data-tab="clone" data-testid="tab-clone">Voice cloning</button>
+  </nav>
+  <span style="flex:1"></span><span id="saved" class="small"></span>
+</header>
+
+<div id="tab-script" class="tab" data-testid="panel-script">
+  <section id="script">
+    <h2>Script</h2>
+    <div class="row small dim" style="margin-bottom:8px">
+      <label style="margin:0">voice</label><select id="voiceSel" data-testid="voice-select" style="width:auto;max-width:260px"></select>
+      <span style="flex:1"></span>
+      <label style="margin:0">speed</label><input id="speed" type="number" step="0.1" min="0.5" max="2" style="width:70px">
+      <label style="margin:0">format</label><select id="fmt" style="width:auto"><option>mp3</option><option>wav</option></select>
+    </div>
+    <div id="lines" data-testid="lines"></div>
+    <div class="row">
+      <button id="addLine">+ line</button>
+      <button id="draftAll" data-testid="draft-all">Draft all (free)</button>
+      <button id="finalAll" class="final" data-testid="final-all">Final render all (paid s3-pro)</button>
+      <span id="cost" class="small dim"></span>
+    </div>
+    <p class="small dim">Emotion/direction tags go in square brackets, e.g. <code>[excited] Launching today!</code>, <code>[whispers] just between us</code>, or scoped <code>&lt;emphasis&gt;this&lt;/emphasis&gt;</code>. Drafts use <code>s3-pro-free</code> ($0, fair-use); finals use <code>s3-pro</code> at $15 / 1M UTF-8 bytes. Everything here is saved on the server (<code>data/</code>) and shared across tabs.</p>
+  </section>
+  <section><h2>Log</h2><div id="log2" class="log"></div></section>
+</div>
+
+<div id="tab-clone" class="tab" data-testid="panel-clone">
+  <section id="clone">
+    <h2>Clone a voice from audio</h2>
+    <p class="small dim">Upload 10–30 s of clean speech (one speaker, no music). Only clone voices you own or have explicit permission to use. The clone is saved as a private Fish voice and appears in the voice picker on the Script tab.</p>
+    <label for="cloneFile">Audio file(s)</label>
+    <input id="cloneFile" data-testid="clone-file" type="file" accept="audio/*" multiple>
+    <label for="cloneTitle">Voice name</label>
+    <input id="cloneTitle" data-testid="clone-title" placeholder="e.g. Narrator – my voice">
+    <label for="cloneText">Transcript of the sample (optional, single file; improves similarity)</label>
+    <textarea id="cloneText" data-testid="clone-text" style="min-height:50px"></textarea>
+    <div class="row" style="margin-top:8px">
+      <label style="margin:0"><input type="checkbox" id="cloneEnh" style="width:auto" checked> enhance audio quality</label>
+      <button class="primary" id="cloneBtn" data-testid="clone-btn">Clone voice</button>
+    </div>
+  </section>
+  <section><h2>Cloned &amp; saved voices</h2><div id="voiceList2" data-testid="voice-list-clone"></div></section>
+</div>
+
+<div id="tab-design" class="tab" data-testid="panel-design"><div class="two">
+  <div>
+    <section id="design">
+      <h2>New voice</h2>
+      <label for="instruction">Voice description</label>
+      <textarea id="instruction" data-testid="instruction" placeholder="Warm, confident female narrator in her 30s, upbeat startup-explainer energy, clear and slightly fast"></textarea>
+      <label for="sample">Sample line (preview, ≤150 chars)</label>
+      <textarea id="sample" data-testid="sample-line" style="min-height:44px" placeholder="Meet the easiest way to ship your next launch video."></textarea>
+      <div class="row" style="margin-top:8px">
+        <select id="lang" style="width:auto" title="language hint"><option value="">auto lang</option><option>en</option><option>zh</option><option>ja</option><option>es</option><option>fr</option><option>de</option><option>hi</option></select>
+        <select id="n" style="width:auto" title="candidates"><option>1</option><option selected>2</option><option>3</option><option>4</option></select>
+        <input id="seed" style="width:90px" placeholder="seed">
+        <button class="primary" id="designBtn" data-testid="design-btn">Generate voices</button>
+      </div>
+    </section>
+    <section id="voices">
+      <h2>Saved voices</h2>
+      <div id="voiceList" data-testid="voice-list"></div>
+      <label>Or add an existing Fish voice ID</label>
+      <div class="row"><input id="addId" class="grow" placeholder="reference_id"><button id="addBtn">Add</button></div>
+    </section>
+  </div>
+  <div>
+    <section><h2>Generated candidates (all history)</h2><div id="cands" data-testid="candidates"></div></section>
+    <section><h2>Log</h2><div id="log" data-testid="log"></div></section>
+  </div>
+</div></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const TAGS = ['[excited]','[calm]','[whispers]','[laughing]','[sighing]','[pause]','[break]','<emphasis></emphasis>','<slow></slow>','<fast></fast>'];
+const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const bytesOf = s => new TextEncoder().encode(s).length;
+let voices = [], cands = [];
+let doc = {lines:[{text:'[excited] Meet the easiest way to ship your next launch video.', takes:[]}], voice:'', speed:1, fmt:'mp3'};
+
+const log = m => { const t=new Date().toLocaleTimeString()+' '+m+'\n'; for (const id of ['#log','#log2']) { const l=$(id); l.textContent = t+l.textContent; } };
+async function api(path, body, method) {
+  method = method || (body===undefined ? 'GET' : 'POST');
+  const r = await fetch(path, {method, headers:{'Content-Type':'application/json'}, body: body===undefined?undefined:JSON.stringify(body)});
+  const j = await r.json().catch(()=>({error:'bad json'}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+async function busy(btn, fn) {
+  if (btn) btn.disabled = true;
+  try { return await fn(); } catch(e) { log('ERROR '+e.message); alert(e.message); } finally { if (btn) btn.disabled = false; }
+}
+
+// ---- tabs (url hash keeps the tab across refresh; an agent can open /#script directly) ----
+function showTab(name) {
+  if (!['design','clone','script'].includes(name)) name = 'script';
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.id==='tab-'+name));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab===name));
+  if (location.hash !== '#'+name) history.replaceState(null,'','#'+name);
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+addEventListener('hashchange', () => showTab(location.hash.slice(1)));
+
+// ---- persistence: whole doc lives in data/script.json ----
+let saveTimer, saving = Promise.resolve();
+function save() {
+  $('#saved').textContent = 'saving…';
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saving = api('/api/script', doc, 'PUT').then(()=>{ $('#saved').textContent = 'saved ✓'; })
+      .catch(e => { $('#saved').textContent = 'SAVE FAILED'; log('ERROR '+e.message); });
+  }, 350);
+}
+async function loadDoc() {
+  const d = await api('/api/script');
+  if (d && Array.isArray(d.lines) && d.lines.length) doc = {voice:'', speed:1, fmt:'mp3', ...d};
+  else if (localStorage.fishLines) { // one-time import from the old browser-only storage
+    doc.lines = JSON.parse(localStorage.fishLines); doc.voice = localStorage.fishVoice || '';
+    localStorage.removeItem('fishLines'); save(); log('imported script from browser storage');
+  }
+}
+
+// ---- candidates ----
+function renderCands() {
+  $('#cands').innerHTML = cands.length ? cands.map(c=>`
+    <div class="cand" data-testid="candidate" data-candidate-id="${esc(c.id)}">
+      <div class="row"><span class="dim small grow">${esc(new Date(c.created).toLocaleString())} · ${(c.duration_ms/1000).toFixed(1)}s</span></div>
+      <div class="small">${esc(c.instruction)}</div>
+      <div class="dim small">“${esc(c.text)}”</div>
+      <div class="row" style="margin-top:6px"><audio controls preload="none" src="${c.audio_url}"></audio>
+      <button data-save="${esc(c.id)}">Save as voice</button></div>
+    </div>`).join('') : '<span class="dim small">nothing yet — generate a voice</span>';
+  document.querySelectorAll('[data-save]').forEach(b => b.onclick = () => busy(b, async () => {
+    const c = cands.find(c=>c.id===b.dataset.save);
+    const title = prompt('Voice name', c.instruction.slice(0,40)); if (title===null) return;
+    const v = await api('/api/voices', {candidate_id:c.id, title});
+    log('saved voice '+v.id); await loadVoices(); doc.voice = v.id; save(); renderVoiceSel();
+  }));
+}
+async function loadCands() { cands = await api('/api/candidates'); renderCands(); }
+
+$('#designBtn').onclick = e => busy(e.target, async () => {
+  const instruction = $('#instruction').value.trim();
+  if (!instruction) return alert('describe the voice first');
+  const seed = $('#seed').value.trim();
+  log('designing voice…');
+  const r = await api('/api/design', {instruction, text:$('#sample').value.trim(), language:$('#lang').value, n:+$('#n').value, seed: seed?+seed:undefined});
+  log(`got ${r.candidates.length} candidates`); await loadCands();
+});
+
+// ---- voices ----
+async function loadVoices() { voices = await api('/api/voices'); renderVoices(); renderVoiceSel(); }
+function renderVoices() {
+  $('#voiceList').innerHTML = $('#voiceList2').innerHTML = voices.length ? voices.map(v=>`
+    <div class="voice ${v.id===doc.voice?'sel':''}" data-testid="voice" data-voice-id="${esc(v.id)}">
+      <div class="row"><b class="grow">${esc(v.title)}</b><button data-use="${esc(v.id)}">${v.id===doc.voice?'✓ active':'Use'}</button></div>
+      <div class="dim small">${esc(v.instruction||'')}</div><div class="dim small">${esc(v.id)}</div>
+    </div>`).join('') : '<span class="dim small">none yet — save a candidate</span>';
+  document.querySelectorAll('[data-use]').forEach(b => b.onclick = () => { doc.voice = b.dataset.use; save(); renderVoices(); renderVoiceSel(); });
+}
+function renderVoiceSel() {
+  const known = voices.some(v=>v.id===doc.voice);
+  $('#voiceSel').innerHTML = '<option value="">(default Fish voice)</option>' +
+    (doc.voice && !known ? `<option value="${esc(doc.voice)}">${esc(doc.voice)}</option>` : '') +
+    voices.map(v=>`<option value="${esc(v.id)}">${esc(v.title)}</option>`).join('');
+  $('#voiceSel').value = doc.voice || '';
+}
+$('#voiceSel').onchange = e => { doc.voice = e.target.value; save(); renderVoices(); };
+$('#speed').onchange = e => { doc.speed = +e.target.value || 1; save(); };
+$('#fmt').onchange = e => { doc.fmt = e.target.value; save(); };
+$('#addBtn').onclick = e => busy(e.target, async () => {
+  const id = $('#addId').value.trim(); if (!id) return;
+  await api('/api/voices/add', {id}); $('#addId').value=''; doc.voice = id; save(); await loadVoices();
+});
+
+$('#cloneBtn').onclick = e => busy(e.target, async () => {
+  const files = $('#cloneFile').files; if (!files.length) return alert('choose an audio file');
+  const fd = new FormData();
+  for (const f of files) fd.append('voices', f);
+  fd.append('title', $('#cloneTitle').value); fd.append('text', $('#cloneText').value);
+  fd.append('enhance', $('#cloneEnh').checked);
+  log('cloning voice…');
+  const r = await fetch('/api/clone', {method:'POST', body:fd}); const v = await r.json();
+  if (!r.ok) throw new Error(v.error || r.statusText);
+  log('cloned voice '+v.id); await loadVoices(); doc.voice = v.id; save(); renderVoices(); renderVoiceSel();
+  $('#cloneFile').value=''; $('#cloneTitle').value=''; $('#cloneText').value='';
+});
+
+// ---- script ----
+function renderLines() {
+  $('#speed').value = doc.speed; $('#fmt').value = doc.fmt;
+  $('#lines').innerHTML = doc.lines.map((l,i)=>`
+    <div class="line" data-testid="line" data-index="${i}">
+      <div class="row"><b class="dim small">#${i+1}</b>
+        <span class="tags">${TAGS.map(t=>`<button data-tag="${i}" data-t="${esc(t)}">${esc(t.startsWith('<')?'<'+t.match(/<(\w+)>/)[1]+'>':t)}</button>`).join(' ')}</span>
+        <span class="grow"></span><button data-del="${i}" title="remove line">✕</button></div>
+      <textarea data-text="${i}" data-testid="line-text">${esc(l.text)}</textarea>
+      <div class="row" style="margin-top:6px">
+        <button class="primary" data-draft="${i}" data-testid="draft-btn">▶ Draft (free)</button>
+        <button class="final" data-final="${i}" data-testid="final-btn">★ Final (paid)</button>
+        <span class="dim small" data-bytes="${i}">${bytesOf(l.text)} bytes</span>
+      </div>
+      ${l.takes.map(t=>`<div class="take" data-testid="take"><div class="row"><span class="badge ${t.mode}">${esc(t.model)}</span>
+        <audio controls preload="none" src="${t.url}"></audio><span class="dim small">${t.elapsed_ms}ms${t.cost?` · $${t.cost.toFixed(5)}`:''}</span>
+        <a class="small" href="${t.url}" download>⬇</a></div>
+        <div class="dim small">${esc(t.text)}</div></div>`).join('')}
+    </div>`).join('');
+  document.querySelectorAll('[data-text]').forEach(t => t.oninput = () => {
+    const i=+t.dataset.text; doc.lines[i].text = t.value; save(); updateCost();
+    document.querySelector(`[data-bytes="${i}"]`).textContent = bytesOf(t.value)+' bytes';
+  });
+  document.querySelectorAll('[data-tag]').forEach(b => b.onclick = () => {
+    const i=+b.dataset.tag, ta=document.querySelector(`[data-text="${i}"]`), t=b.dataset.t;
+    const s=ta.selectionStart, e=ta.selectionEnd;
+    if (t.startsWith('<')) { const name=t.match(/<(\w+)>/)[1]; ta.setRangeText(`<${name}>${ta.value.slice(s,e)}</${name}>`, s, e, 'end'); }
+    else if (['[excited]','[calm]','[whispers]'].includes(t)) ta.value = t+' '+ta.value;
+    else ta.setRangeText(t+' ', s, e, 'end');
+    doc.lines[i].text = ta.value; save(); renderLines();
+  });
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { doc.lines.splice(+b.dataset.del,1); save(); renderLines(); });
+  document.querySelectorAll('[data-draft]').forEach(b => b.onclick = () => render(+b.dataset.draft,'draft',b));
+  document.querySelectorAll('[data-final]').forEach(b => b.onclick = () => render(+b.dataset.final,'final',b));
+  updateCost();
+}
+function updateCost() {
+  const b = doc.lines.reduce((a,l)=>a+bytesOf(l.text),0);
+  $('#cost').textContent = `all lines: ${b} bytes → final ≈ $${(b*15/1e6).toFixed(4)}`;
+}
+async function render(i, mode, btn, skipConfirm) {
+  const l = doc.lines[i]; if (!l.text.trim()) return;
+  if (mode==='final' && !skipConfirm && !confirm(`Final render uses paid s3-pro (~$${(bytesOf(l.text)*15/1e6).toFixed(5)}). Continue?`)) return;
+  return busy(btn, async () => {
+    log(`${mode} line ${i+1}…`);
+    const r = await api('/api/tts', {text:l.text, voice_id:doc.voice, mode, format:doc.fmt, speed:doc.speed, confirm_cost: mode==='final'});
+    l.takes.unshift({url:r.url, model:r.model, mode, text:l.text, elapsed_ms:r.elapsed_ms, cost:r.est_cost_usd});
+    save(); renderLines(); log(`${r.model} line ${i+1}: ${r.bytes} bytes in ${r.elapsed_ms}ms`);
+  });
+}
+$('#addLine').onclick = () => { doc.lines.push({text:'',takes:[]}); save(); renderLines(); };
+$('#draftAll').onclick = async () => { for (let i=0;i<doc.lines.length;i++) await render(i,'draft'); };
+$('#finalAll').onclick = async () => {
+  const b = doc.lines.reduce((a,l)=>a+bytesOf(l.text),0);
+  if (!confirm(`Final render ALL ${doc.lines.length} lines with paid s3-pro (~$${(b*15/1e6).toFixed(4)})?`)) return;
+  for (let i=0;i<doc.lines.length;i++) await render(i,'final',null,true);
+};
+
+// refresh from server when returning to this browser tab (picks up edits made in another tab)
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || document.activeElement?.tagName==='TEXTAREA') return;
+  await saving; await loadDoc(); renderLines(); renderVoiceSel(); renderVoices(); loadCands(); loadVoices();
+});
+
+(async () => {
+  showTab(location.hash.slice(1));
+  try { await loadDoc(); await Promise.all([loadVoices(), loadCands()]); } catch(e) { log('ERROR '+e.message); }
+  renderLines(); renderVoices(); renderVoiceSel();
+})();
+</script>
+</body>
+</html>
